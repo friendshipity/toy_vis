@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>东亚与周边 Y 染色体单倍群 3D 相似度聚类</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; background:#0b1020; color:#e8ecff; }
+    .wrap { max-width: 1300px; margin: 0 auto; padding: 18px; }
+    h1 { margin: 6px 0 8px; font-size: 24px; }
+    .note { color: #b8c0ff; margin-bottom: 14px; line-height: 1.5; }
+    .panel { display:flex; gap:14px; flex-wrap:wrap; margin-bottom:12px; align-items:center; }
+    label { font-size:14px; color:#c7d0ff; }
+    input, select { background:#131a33; color:#f4f7ff; border:1px solid #2c3a72; border-radius:8px; padding:8px 10px; }
+    button { background:#4b65ff; border:0; color:white; border-radius:8px; padding:9px 14px; cursor:pointer; }
+    #plot { height: 78vh; border:1px solid #2a356a; border-radius:12px; background:#0d1430; }
+    .legend { font-size:13px; color:#b7c2ff; margin-top:8px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>日本与邻近地区 Y 染色体单倍群：3D 相似度聚类</h1>
+    <div class="note">
+      每个点代表表中的一个地区（行），向量由该地区单倍群百分比组成。<br>
+      先进行标准化，再做 PCA 到 3 维用于可视化，并用 K-Means 聚类（欧氏距离）。
+    </div>
+    <div class="panel">
+      <label>聚类数 K：<input id="kInput" type="number" min="2" max="10" value="5"></label>
+      <label>标签显示：
+        <select id="labelMode">
+          <option value="all">全部</option>
+          <option value="japan">仅日本相关</option>
+          <option value="none">不显示</option>
+        </select>
+      </label>
+      <button id="rerun">重新聚类</button>
+    </div>
+    <div id="plot"></div>
+    <div class="legend">提示：旋转/缩放可观察群体相对位置；近距离点表示单倍群组成更相似。</div>
+  </div>
+
+<script>
+const cols = ["C","D","NO","N","O","Q","R","C1a1","C2","D1(xD1a1,D1a2a)","D1a1","D1a2a","O1a1","O1b","O2"];
+
+const data = [
+  {region:"日本-Nonaka 2007", v:[2.3,3.0,0,0.4,38.8,0,0.8,3.4,0.8,25.1,8.4,16.7,0.4,0,0]},
+  {region:"阿伊努-Hammer 2006", v:[0,25.0,0,0,75.0,0,0,0,0,0,0,0,0,0,0]},
+  {region:"青森", v:[7.7,0,0,0,38.5,0,7.7,0,0,27.0,3.8,15.4,0,0,0]},
+  {region:"静冈", v:[4.9,1.6,0,0,32.8,0,1.6,0,1.6,21.3,13.1,19.7,1.6,0,0]},
+  {region:"徳岛(Hammer)", v:[10.0,2.9,0,0,25.7,5.7,1.4,0,2.9,24.3,5.7,21.4,0,0,0]},
+  {region:"九州(Hammer)", v:[0,7.5,0,0,26.4,3.8,0,0,3.8,28.3,3.8,26.4,0,0,0]},
+  {region:"冲縄(Hammer)", v:[4.4,0,0,0,55.6,0,0,0,0,11.1,11.1,15.6,0,2.2,0]},
+  {region:"长崎S", v:[3.3,5.3,0,0,30.0,0,1.3,0,1.0,23.3,10.7,23.7,0,0,0]},
+  {region:"福冈A", v:[5.9,7.8,0,0,33.3,0,1.0,2.0,0,26.5,8.8,10.9,0,0,0]},
+  {region:"徳岛S", v:[5.7,5.9,0,0,30.6,0,1.0,1.8,2.1,23.2,10.3,17.8,0,0,0]},
+  {region:"大阪A", v:[6.2,7.5,0,0.4,31.2,0,1.7,1.2,0.8,17.8,10.4,22.5,0,0,0]},
+  {region:"金沢S", v:[3.4,6.4,0,0,32.6,0,2.3,0,3.7,21.1,11.4,18.5,0,0,0]},
+  {region:"金沢A", v:[4.7,5.6,0,0,32.7,0,0.9,3.0,0,18.5,9.5,21.9,0,0,0]},
+  {region:"川崎S", v:[5.6,5.9,0,0.3,33.0,0,1.6,0.9,0.3,24.3,10.0,17.8,0,0,0]},
+  {region:"札幌S", v:[4.4,5.0,0,0.3,33.1,0,0.7,1.3,0.3,23.2,8.6,20.3,0,0,0]},
+  {region:"札幌A", v:[3.4,7.3,0,0,35.0,0,1.0,1.0,1.9,19.9,7.8,19.9,0,0,0]},
+  {region:"阿伊努-日高", v:[0,13,0,0,88,0,0,0,0,0,0,0,0,0,0]},
+  {region:"本州(Tajima)", v:[5,1,0,0,37,0,0,0,0,0,0,0,20,0,0]},
+  {region:"九州(Tajima)", v:[4,8,0,0,28,0,2,0,0,0,0,0,24,0,0]},
+  {region:"宫崎", v:[0,0,0,0,35.2,0,0,0,0,0,0,0,0,0,0]},
+  {region:"冲縄本岛中部", v:[0,0,0,0,30,0,0,0,0,0,0,0,0,0,0]},
+  {region:"冲縄本岛南部", v:[0,0,0,0,45,0,0,0,0,0,0,0,0,0,0]},
+  {region:"八重山", v:[0,0,0,0,4,0,0,0,0,0,0,0,0,0,0]},
+  {region:"朝鲜民族", v:[0,9.3,0,0,4.0,0,2.6,2.6,2.7,4.0,33.3,40.0,0,1.3,0]},
+  {region:"满族", v:[0,26.9,0,0,0,0,5.7,5.7,5.8,0,3.8,38.5,0,7.7,0]},
+  {region:"蒙古族", v:[0,52.3,0,2.6,0,0.7,8.0,0.7,1.3,22.8,2.7,4.0,0,0,0]},
+  {region:"汉族(华北)", v:[0,4.5,0,0,0,2.3,9.1,0,6.8,0,0,65.9,4.5,2.3,0]},
+  {region:"汉族(华南)", v:[0,5.0,0,0,0,2.5,15.0,15.0,30.0,0,0,32.5,0,0,0]},
+  {region:"彝族", v:[0,2.3,0,16.3,0,2.3,30.2,0,9.3,0,0,32.6,0,0,0]},
+  {region:"苗族", v:[0,3.4,0,8.6,0,0,0,6.9,10.3,0,0,68.9,0,0,0]},
+  {region:"藏族", v:[0,1.9,3.8,46.6,0,0,2.9,0,0,0,0,35.2,0,6.7,0]},
+  {region:"台湾原住民", v:[0,2.1,0,0,0,0,0,89.6,2.1,0,0,6.3,0,0,0]},
+  {region:"菲律宾人", v:[0,0,0,0,0,4.8,0.7,42.5,3.4,0,15.0,0,4.1,0,0]},
+  {region:"泰国人", v:[0,0,1.3,2.7,0,0,0,5.3,42.7,0,29.3,0,1.3,0,0]},
+  {region:"越南人", v:[0,4.3,0,2.9,0,0,2.9,5.7,27.1,2.9,1.4,40.0,7.1,1.4,0]},
+  {region:"马来族", v:[0,0,0,3.1,0,3.1,0,6.3,34.4,0,0,31.3,0,3.1,0]},
+  {region:"印尼西部", v:[0,0,0,0,0,0,0,20.0,12.0,8.0,8.0,36.0,0,4.0,0]},
+  {region:"翁奇人", v:[0,0,100,0,0,0,0,0,0,0,0,0,0,0,0]},
+  {region:"尼科巴人", v:[0,0,0,0,0,0,0,0,100,0,0,0,0,0,0]},
+  {region:"密克罗尼西亚人", v:[0,0,0,0,5.9,0,0,11.8,0,0,5.9,17.6,0,0,0]},
+  {region:"恩加纳桑人", v:[0,5.3,0,0,0,0,92.1,0,0,0,0,0,0,0,0]},
+  {region:"凯特人", v:[0,6.2,0,0,0,0,0,0,0,0,0,0,93.7,0,0]},
+  {region:"雅库特人", v:[0,2.1,0,0,0,0,94.5,0,0,0,0,0,0.5,2.2,0]},
+  {region:"尤卡吉尔人", v:[0,30.8,0,0,0,0,30.8,0,0,0,0,0,30.8,0,0]},
+  {region:"阿尔泰人", v:[0,22.4,5.1,0,0,0,4.0,0,0,0,0,1.0,17.3,46.9,0]},
+  {region:"布里亚特人", v:[0,60.5,0,0,0,0,30.9,0,0,0,0,2.5,0,3.7,0]},
+  {region:"鄂温克族", v:[0,68.4,0,0,0,0,18.9,0,0,0,0,0,4.2,1.1,0]},
+  {region:"鄂伦春族", v:[0,90.9,0,0,0,0,4.5,0,4.5,0,0,0,0,0,0]},
+  {region:"科里亚克人", v:[0,59.3,0,0,0,0,22.2,0,0,0,0,0,18.5,0,0]},
+  {region:"楚科奇人", v:[0,4.2,0,0,0,0,58.3,0,0,0,0,0,33.3,4.2,0]},
+  {region:"尼夫赫人", v:[0,47.1,0,0,0,0,0,0,0,0,0,11.8,35.3,0,0]}
+];
+
+function zscore(X) {
+  const n = X.length, m = X[0].length;
+  const means = Array(m).fill(0), stds = Array(m).fill(0);
+  for (let j=0;j<m;j++) for (let i=0;i<n;i++) means[j]+=X[i][j];
+  for (let j=0;j<m;j++) means[j]/=n;
+  for (let j=0;j<m;j++) {
+    for (let i=0;i<n;i++) stds[j]+= (X[i][j]-means[j])**2;
+    stds[j] = Math.sqrt(stds[j]/(n-1)) || 1;
+  }
+  return X.map(r=>r.map((x,j)=>(x-means[j])/stds[j]));
+}
+
+function dot(a,b){let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s;}
+function matVec(A,v){return A.map(r=>dot(r,v));}
+function norm(v){return Math.sqrt(dot(v,v))||1;}
+function outer(v){return v.map(vi=>v.map(vj=>vi*vj));}
+function subMat(A,B){return A.map((r,i)=>r.map((x,j)=>x-B[i][j]));}
+function scaleMat(A,s){return A.map(r=>r.map(x=>x*s));}
+function covariance(X){
+  const n=X.length,m=X[0].length;
+  const C=Array.from({length:m},()=>Array(m).fill(0));
+  for(let i=0;i<m;i++)for(let j=0;j<m;j++){
+    let s=0;for(let k=0;k<n;k++)s+=X[k][i]*X[k][j];
+    C[i][j]=s/(n-1);
+  }
+  return C;
+}
+function powerIter(A, it=80){
+  const m=A.length;
+  let v=Array.from({length:m},()=>Math.random());
+  for(let k=0;k<it;k++){
+    v=matVec(A,v);
+    const nrm=norm(v);
+    v=v.map(x=>x/nrm);
+  }
+  const Av=matVec(A,v);
+  const val=dot(v,Av);
+  return {val, vec:v};
+}
+function pca3(X){
+  let C=covariance(X);
+  const comps=[];
+  for(let i=0;i<3;i++){
+    const {val,vec}=powerIter(C);
+    comps.push(vec);
+    C=subMat(C, scaleMat(outer(vec), val));
+  }
+  return X.map(r=>comps.map(c=>dot(r,c)));
+}
+
+function kmeans(X, k, iter=80){
+  const n=X.length;
+  let cent=[...Array(k)].map((_,i)=>X[Math.floor(i*n/k)]?.slice()||X[0].slice());
+  let label=Array(n).fill(0);
+  for(let t=0;t<iter;t++){
+    for(let i=0;i<n;i++){
+      let best=0,bestD=1e18;
+      for(let c=0;c<k;c++){
+        const d=dot(X[i].map((x,j)=>x-cent[c][j]), X[i].map((x,j)=>x-cent[c][j]));
+        if(d<bestD){bestD=d;best=c;}
+      }
+      label[i]=best;
+    }
+    const newC=Array.from({length:k},()=>Array(X[0].length).fill(0));
+    const cnt=Array(k).fill(0);
+    for(let i=0;i<n;i++){cnt[label[i]]++;for(let j=0;j<X[0].length;j++)newC[label[i]][j]+=X[i][j];}
+    for(let c=0;c<k;c++) if(cnt[c]) for(let j=0;j<X[0].length;j++) newC[c][j]/=cnt[c];
+    cent=newC.map((c,i)=>cnt[i]?c:cent[i]);
+  }
+  return label;
+}
+
+function isJapan(name){
+  return /日本|青森|静冈|徳岛|九州|冲縄|长崎|福冈|大阪|金沢|川崎|札幌|本州|宫崎|八重山|阿伊努/.test(name);
+}
+
+function run(){
+  const k=Math.max(2,Math.min(10,Number(document.getElementById('kInput').value)||5));
+  const labelMode=document.getElementById('labelMode').value;
+  const X=zscore(data.map(d=>d.v));
+  const X3=pca3(X);
+  const labels=kmeans(X3,k);
+
+  const traces=[];
+  for(let c=0;c<k;c++){
+    const idx=data.map((_,i)=>i).filter(i=>labels[i]===c);
+    traces.push({
+      type:'scatter3d', mode:'markers+text', name:`Cluster ${c+1}`,
+      x:idx.map(i=>X3[i][0]), y:idx.map(i=>X3[i][1]), z:idx.map(i=>X3[i][2]),
+      text:idx.map(i=>data[i].region),
+      textposition:'top center',
+      textfont:{size:10,color:'#eaf0ff'},
+      marker:{size:5},
+      hovertemplate:idx.map(i=>`<b>${data[i].region}</b><br>Cluster ${c+1}<extra></extra>`),
+      texttemplate: idx.map(i=>{
+        if(labelMode==='none') return '';
+        if(labelMode==='japan') return isJapan(data[i].region)?data[i].region:'';
+        return data[i].region;
+      })
+    });
+  }
+
+  Plotly.newPlot('plot', traces, {
+    paper_bgcolor:'#0d1430', plot_bgcolor:'#0d1430',
+    scene:{
+      xaxis:{title:'PC1',gridcolor:'#29356c',zerolinecolor:'#3e4d94',color:'#d6ddff'},
+      yaxis:{title:'PC2',gridcolor:'#29356c',zerolinecolor:'#3e4d94',color:'#d6ddff'},
+      zaxis:{title:'PC3',gridcolor:'#29356c',zerolinecolor:'#3e4d94',color:'#d6ddff'},
+    },
+    legend:{font:{color:'#eaf0ff'}}, margin:{l:0,r:0,b:0,t:0}
+  }, {responsive:true});
+}
+
+run();
+document.getElementById('rerun').addEventListener('click',run);
+document.getElementById('labelMode').addEventListener('change',run);
+</script>
+</body>
+</html>
